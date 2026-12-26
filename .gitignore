@@ -1,0 +1,5 @@
+# macOS metadata
+.DS_Store
+
+# Cargo build output
+/target/
