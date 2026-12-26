@@ -1,0 +1,138 @@
+
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - "feature/**"
+
+  pull_request:
+    branches:
+      - main
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Commit Message Validation
+  commit-check:
+    name: Commit Message Check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    if: github.event_name == 'pull_request'
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Validate Commit Messages
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+
+          pattern='^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-zA-Z0-9_-]+\))?!?: [^[:space:]].*$'
+          failed=0
+
+          messages=$(git log --no-merges --format=%s "$BASE_SHA..$HEAD_SHA")
+
+          while IFS= read -r message; do
+            if [[ ! "$message" =~ $pattern ]]; then
+              printf 'FAIL: %s\n' "$message"
+              failed=1
+            else
+              printf 'PASS: %s\n' "$message"
+            fi
+          done <<< "$messages"
+
+          exit "$failed"
+
+  # Code Format Validation
+  format-check:
+    name: Format Check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+
+      - name: Check Formatting
+        run: cargo fmt --all -- --check
+
+  # Windows Server Validation
+  server:
+    name: Server CI (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache Dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Clippy
+        run: cargo clippy -p server -p common --all-targets --locked -- -D warnings
+
+      - name: Debug Build
+        run: cargo build -p server --locked
+
+      - name: Unit and Integration Tests
+        run: cargo test -p server -p common --locked
+
+      - name: Release Build
+        run: cargo build -p server --release --locked
+
+  # macOS Client Validation
+  client:
+    name: Client CI (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache Dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Clippy
+        run: cargo clippy -p client -p common --all-targets --locked -- -D warnings
+
+      - name: Debug Build
+        run: cargo build -p client --locked
+
+      - name: Unit and Integration Tests
+        run: cargo test -p client -p common --locked
+
+      - name: Release Build
+        run: cargo build -p client --release --locked
