@@ -2,7 +2,18 @@
 
 Windows PC에서 실행 중인 게임과 데스크톱을 Mac에서 스트리밍하고 조작하기 위한 개인 프로젝트입니다. Windows 호스트가 화면과 시스템 소리를 보내고, macOS 게스트가 키보드와 마우스 입력을 호스트로 전달합니다.
 
-현재는 설계 및 저장소 초기화 단계입니다. 기획안, 기술 설계서, 로드맵과 GitHub Actions 워크플로가 있으며, 실행 가능한 앱은 Rust 워크스페이스 구성부터 개발합니다.
+현재는 Windows 호스트의 캡처 경로를 검증하는 단계입니다. 실제 Windows PC에서 DXGI로 주 모니터의 화면 한 프레임을 캡처했습니다.
+
+## Windows 화면 캡처 실행
+
+Rust MSVC 환경의 Windows PC에서 잠금이 풀린 바탕화면으로 로그인하고, 저장소 루트에서 실행합니다.
+
+```powershell
+cargo build -p server --locked
+cargo run -p server
+```
+
+캡처에 성공하면 GPU 이름, 주 모니터 해상도, 프레임 크기와 픽셀 형식이 출력됩니다. 프레임은 실행 중에 GPU 텍스처로 유지되며, CLI는 로그를 출력한 뒤 종료합니다. 실제 기기 결과는 [개발 로드맵의 물리 모니터 검증 기록](docs/03-development-roadmap.md#물리-모니터-검증-기록)에서 확인할 수 있습니다.
 
 ## 초기 개발 범위
 
@@ -24,13 +35,13 @@ iOS 게스트는 macOS LAN MVP가 완성된 이후 개발합니다.
 
 | 경로 | 역할 |
 | --- | --- |
-| `server/` | Windows Rust 호스트. 화면·소리 캡처, 인코딩, 세션, 입력 처리 예정 |
+| `server/` | Windows Rust 호스트. DXGI 단일 프레임 캡처 CLI 구현. 소리 캡처, 인코딩, 세션, 입력 처리 예정 |
 | `client/` | macOS 네이티브 게스트. 영상·소리 수신, 렌더링, 입력 전송 예정 |
 | `common/` | 호스트와 게스트가 공유하는 프로토콜 및 메시지 검증용 Rust 라이브러리 예정 |
 | [`docs/`](docs/) | 제품 기획, 기술 설계, 개발 및 검증 계획 |
 | [`.github/workflows/ci.yaml`](.github/workflows/ci.yaml) | Windows 호스트와 macOS 게스트를 각각 빌드하고 검사하는 GitHub Actions 워크플로 |
 
-CI의 Cargo 검사는 루트 워크스페이스와 세 패키지가 구성된 후 실행할 수 있습니다. GPU 캡처·디코딩, 장치 입력, 네트워크 연결은 실제 Windows PC와 Mac에서 검증합니다.
+CI는 루트 워크스페이스의 세 패키지를 검사합니다. GPU 캡처·디코딩, 장치 입력, 네트워크 연결은 실제 Windows PC와 Mac에서 검증합니다.
 
 ## 문서
 

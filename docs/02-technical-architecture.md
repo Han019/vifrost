@@ -81,6 +81,8 @@ LAN에서는 외부 STUN/TURN 없이 host ICE 후보를 교환하여 직접 접�
 
 ## 4. 영상 경로
 
+현재 호스트 CLI는 Windows의 주 모니터에 연결된 어댑터로 D3D11 장치를 만들고 DXGI Desktop Duplication으로 한 프레임을 획득한다. 프레임을 별도의 GPU 텍스처에 복사한 뒤 DXGI 프레임을 해제한다. CLI에는 GPU 이름, 모니터 해상도와 프레임 크기·픽셀 형식을 출력한다.
+
 1. DXGI로 프레임의 GPU 텍스처 획득. 모니터 선택과 회전, 해상도, 커서 메타데이터 처리.
 2. D3D11에서 스케일 및 BGRA → NV12 변환. CPU readback 최소화.
 3. Media Foundation을 통해 하드웨어 H.264 인코더 검색. D3D11 입력 지원과 실제 복사 횟수 검증. GPU별 백엔드 추후 추가.
