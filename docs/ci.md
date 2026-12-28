@@ -22,7 +22,7 @@ GitHub Actions에서 Windows Rust 호스트와 macOS 네이티브 게스트의 �
 | 게스트 (Client) | `client/`, `client` | macOS |
 | 공통 프로토콜 및 로직 | `common/`, `common` | Windows 및 macOS |
 
-워크플로의 Cargo 작업은 루트 `Cargo.toml`에서 위 세 패키지를 찾고 `Cargo.lock`의 의존성을 사용한다.
+워크플로의 Cargo 작업은 루트 `Cargo.toml`, `Cargo.lock`과 위 패키지를 사용한다.
 
 ### 2.2 초기 검증 범위
 
@@ -53,28 +53,43 @@ GitHub Actions에서 Windows Rust 호스트와 macOS 네이티브 게스트의 �
 
 | 이벤트 | 대상 | 실행 여부 |
 |---|---|---|
-| Pull Request | `main` 대상 | 커밋 메시지 검사. `README.md`와 `docs/`만 바뀌면 Rust 검사 생략 |
-| Workflow Dispatch | 수동 실행 | 포맷 및 두 플랫폼 Rust 검사 실행 |
+| Pull Request | `main` 대상 | 변경 경로에 맞춰 실행하고 커밋 메시지를 검사 |
+| Workflow Dispatch | 수동 실행 | 워크플로 검사와 전체 Rust 검사 실행 |
 
 동일한 Git 참조에서 새 실행이 시작되면 진행 중인 실행을 취소한다.
 
+PR은 대상 브랜치와의 공통 조상부터 PR의 최신 커밋까지 변경된 경로를 확인한다. 여러 영역을 수정하면 해당 검사를 함께 실행한다.
+
+| 변경 경로 | 커밋 메시지 검사 외 실행 작업 |
+|---|---|
+| `client/` | 클라이언트 포맷 검사 및 macOS CI |
+| `server/` | 서버 포맷 검사 및 Windows CI |
+| `common/` | 공통 패키지 포맷 검사 및 Windows·macOS CI |
+| 루트 Cargo·Rust 설정 | 세 패키지 포맷 검사 및 Windows·macOS CI |
+| `.github/` | Ubuntu에서 GitHub Actions 워크플로 검사 |
+| `docs/`, `README.md` | 커밋 메시지 검사만 실행 |
+
 ## 5. 파이프라인 구조
 
-공통 검사와 두 플랫폼의 검증 작업은 병렬로 실행한다.
+커밋 메시지 검사와 변경 경로 확인은 병렬로 실행한다. 경로 확인이 끝나면 선택된 검사들이 병렬로 실행된다.
 
 | 작업 | 검증 내용 |
 |---|---|
+| `changes` | PR 변경 경로에 따라 실행할 검사 선택. 수동 실행 시 전체 검사 선택 |
 | `commit-check` | PR에 포함된 머지 커밋 외 커밋 제목의 형식 검사 |
-| `format-check` | 전체 Cargo 워크스페이스의 포맷 확인 |
-| `server` | Windows에서 `server`와 `common`의 Clippy·테스트 및 `server`의 Debug·Release 빌드 |
-| `client` | macOS에서 `client`와 `common`의 Clippy·테스트 및 `client`의 Debug·Release 빌드 |
+| `format-check` | 선택된 Rust 패키지의 포맷 확인 |
+| `workflow-check` | `actionlint`로 GitHub Actions 워크플로 검사 |
+| `server` | Windows에서 `server`의 Clippy·테스트 및 Debug·Release 빌드. `common`이 선택된 경우 해당 패키지의 Clippy·테스트도 실행 |
+| `client` | macOS에서 `client`의 Clippy·테스트 및 Debug·Release 빌드. `common`이 선택된 경우 해당 패키지의 Clippy·테스트도 실행 |
 
 ```mermaid
 flowchart TD
-    A["PR / 수동 실행"] -->|문서 외 변경 PR 또는 수동 실행| B["Format Check · Ubuntu"]
-    A -->|문서 외 변경 PR 또는 수동 실행| C["Server CI · Windows"]
-    A -->|문서 외 변경 PR 또는 수동 실행| D["Client CI · macOS"]
-    A -->|PR만| E["Commit Message Check · Ubuntu"]
+    A["PR / 수동 실행"] --> B["Detect Changed Files · Ubuntu"]
+    A -->|PR만| C["Commit Message Check · Ubuntu"]
+    B -->|Rust 패키지| D["Format Check · Ubuntu"]
+    B -->|GitHub 설정| E["Workflow Check · Ubuntu"]
+    B -->|서버 또는 공통| F["Server CI · Windows"]
+    B -->|클라이언트 또는 공통| G["Client CI · macOS"]
 ```
 
 ## 6. 실제 기기 검증
