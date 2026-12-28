@@ -2,11 +2,6 @@
 name: CI
 
 on:
-  push:
-    branches:
-      - main
-      - "feature/**"
-
   pull_request:
     branches:
       - main
@@ -21,6 +16,40 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: Detect Changed Files
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: github.event_name == 'pull_request'
+    outputs:
+      docs-only: ${{ steps.classify.outputs.docs-only }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Check for changes outside documentation
+        id: classify
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+
+          if git diff --quiet --no-renames "$BASE_SHA...$HEAD_SHA" -- . \
+            ':(top,exclude)README.md' ':(top,exclude)docs/'; then
+            echo "docs-only=true" >> "$GITHUB_OUTPUT"
+          else
+            result=$?
+            if [[ "$result" -ne 1 ]]; then
+              exit "$result"
+            fi
+            echo "docs-only=false" >> "$GITHUB_OUTPUT"
+          fi
+
   # Commit Message Validation
   commit-check:
     name: Commit Message Check
@@ -61,6 +90,8 @@ jobs:
 
   # Code Format Validation
   format-check:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.docs-only != 'true') }}
     name: Format Check
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -79,6 +110,8 @@ jobs:
 
   # Windows Server Validation
   server:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.docs-only != 'true') }}
     name: Server CI (Windows)
     runs-on: windows-latest
     timeout-minutes: 30
@@ -109,6 +142,8 @@ jobs:
 
   # macOS Client Validation
   client:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.docs-only != 'true') }}
     name: Client CI (macOS)
     runs-on: macos-latest
     timeout-minutes: 30
