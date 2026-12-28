@@ -9,11 +9,13 @@
 초기에는 별도 저장소를 여러 개 만들지 않고 단일 저장소에서 개발한다.
 
 ```
-HanRemote/
+vifrost/
 ├── Cargo.toml                 # server, client, common을 포함하는 Rust workspace
 ├── Cargo.lock                 # CI에서 사용하는 잠금 파일
 ├── server/                    # Windows 호스트 (Cargo 패키지 server)
-│   └── src/                   # CLI, 캡처, 인코딩, 오디오, 입력, 세션
+│   └── src/
+│       ├── main.rs            # 단일 프레임 캡처 CLI
+│       └── capture.rs         # DXGI Desktop Duplication 캡처
 ├── client/                    # macOS 게스트 (Cargo 패키지 client)
 │   └── src/                   # 수신, 렌더링, 입력, 연결 UI
 ├── common/                    # 프로토콜 및 검증 (Cargo 패키지 common)
@@ -21,7 +23,7 @@ HanRemote/
 └── .github/workflows/ci.yaml
 ```
 
-위 트리는 CI가 전제하는 초기 구현 구조다. 먼저 호스트 CLI의 캡처·인코딩과 macOS 게스트의 영상 수신을 검증하고, Tauri 관리 UI와 iOS 게스트는 해당 단계에 추가한다. 전송 모듈과 연결 경로 모듈은 책임이 나뉘는 시점에 분리한다.
+먼저 호스트 CLI의 캡처·인코딩과 macOS 게스트의 영상 수신을 검증하고, Tauri 관리 UI와 iOS 게스트는 해당 단계에 추가한다. 전송 모듈과 연결 경로 모듈은 책임이 나뉘는 시점에 분리한다.
 
 ## 2. 개발/테스트 환경
 
@@ -51,7 +53,20 @@ Mac에서 Windows 전용 API를 실제 실행할 수 없으므로 초기 성능 
 
 **첫 번째 중단/진행 결정:** 1080p60에서 CPU 복사가 과도하거나 WebRTC 상호 운용이 안 되면 GUI 전환보다 캡처/인코더/전송 백엔드 교체를 우선한다. H.264 영상 실험은 다른 게스트에게 무단으로 화면을 노출하지 않는 격리된 환경에서 수행한다.
 
-**자체 가상 디스플레이 PoC**는 T02에서 물리 모니터 캡처를 검증한 뒤 진행한다. Microsoft IddCx 샘플 기반 드라이버로 1080p 60Hz SDR 가상 화면 한 대를 생성하고, 물리 모니터를 끈 상태에서 DXGI 캡처가 유지되는지와 종료 후 화면 구성 복원을 확인한다. 물리 화면과 가상 화면의 프레임 간격·드롭은 동일한 조건으로 비교하고, Mac 스트리밍이 연결되면 입력부터 화면 반응까지의 지연도 비교한다.
+#### 물리 모니터 검증 기록
+
+- T01에서 Windows MSVC 타깃(`x86_64-pc-windows-msvc`)의 `cargo build -p server --locked` 통과를 확인했다.
+- T02에서 실제 Windows PC에 연결된 주 모니터의 단일 프레임을 획득했다. `cargo run -p server` 실행 결과는 아래와 같다.
+
+```text
+GPU: NVIDIA GeForce RTX 3080
+Primary monitor: 2560x1440
+Captured frame: 2560x1440 BGRA8 (14745600 bytes of pixel data)
+```
+
+T01의 macOS 기본 빌드와 DXGI/MFT 목록·드라이버 정보 기록, T02의 1080p 출력 선택 및 연속 캡처의 FPS·프레임 간격 측정은 후속 작업이다.
+
+**다음 작업은 자체 가상 디스플레이 PoC다.** Microsoft IddCx 샘플 기반 드라이버로 1080p 60Hz SDR 가상 화면 한 대를 생성하고, 호스트에서 해당 출력을 선택한다. 물리 모니터를 끈 상태에서 1920×1080 프레임을 캡처할 수 있는지와 종료 후 화면 구성이 복원되는지 확인한다. 이후 물리 화면과 가상 화면의 프레임 간격·드롭을 동일한 조건에서 비교하고, Mac 스트리밍이 연결되면 입력부터 화면 반응까지의 지연도 비교한다.
 
 ### Phase 1 — 사용 가능한 엔진 MVP (3-4주)
 

@@ -22,7 +22,7 @@ GitHub Actions에서 Windows Rust 호스트와 macOS 네이티브 게스트의 �
 | 게스트 (Client) | `client/`, `client` | macOS |
 | 공통 프로토콜 및 로직 | `common/`, `common` | Windows 및 macOS |
 
-워크플로의 Cargo 작업은 루트 `Cargo.toml`, `Cargo.lock`과 위 패키지를 전제로 한다. 현재 저장소는 문서와 워크플로만 포함하고 있어 앱 빌드와 테스트는 워크스페이스를 추가한 이후 실행할 수 있다.
+워크플로의 Cargo 작업은 루트 `Cargo.toml`에서 위 세 패키지를 찾고 `Cargo.lock`의 의존성을 사용한다.
 
 ### 2.2 초기 검증 범위
 
@@ -53,10 +53,8 @@ GitHub Actions에서 Windows Rust 호스트와 macOS 네이티브 게스트의 �
 
 | 이벤트 | 대상 | 실행 여부 |
 |---|---|---|
-| Push | `main` | 실행 |
-| Push | `feature/**` | 실행 |
-| Pull Request | `main` 대상 | 실행, 커밋 메시지 검사 포함 |
-| Workflow Dispatch | 수동 실행 | 실행 |
+| Pull Request | `main` 대상 | 커밋 메시지 검사. `README.md`와 `docs/`만 바뀌면 Rust 검사 생략 |
+| Workflow Dispatch | 수동 실행 | 포맷 및 두 플랫폼 Rust 검사 실행 |
 
 동일한 Git 참조에서 새 실행이 시작되면 진행 중인 실행을 취소한다.
 
@@ -73,9 +71,9 @@ GitHub Actions에서 Windows Rust 호스트와 macOS 네이티브 게스트의 �
 
 ```mermaid
 flowchart TD
-    A["Push / PR / 수동 실행"] --> B["Format Check · Ubuntu"]
-    A --> C["Server CI · Windows"]
-    A --> D["Client CI · macOS"]
+    A["PR / 수동 실행"] -->|문서 외 변경 PR 또는 수동 실행| B["Format Check · Ubuntu"]
+    A -->|문서 외 변경 PR 또는 수동 실행| C["Server CI · Windows"]
+    A -->|문서 외 변경 PR 또는 수동 실행| D["Client CI · macOS"]
     A -->|PR만| E["Commit Message Check · Ubuntu"]
 ```
 
