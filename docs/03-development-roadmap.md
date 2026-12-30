@@ -15,7 +15,8 @@ vifrost/
 ├── server/                    # Windows 호스트 (Cargo 패키지 server)
 │   └── src/
 │       ├── main.rs            # 단일 프레임 캡처 CLI
-│       └── capture.rs         # DXGI Desktop Duplication 캡처
+│       ├── capture.rs         # DXGI 캡처와 기본 출력 선택
+│       └── display.rs         # 활성 디스플레이 이름과 출력 소스 조회
 ├── client/                    # macOS 게스트 (Cargo 패키지 client)
 │   └── src/                   # 수신, 렌더링, 입력, 연결 UI
 ├── common/                    # 프로토콜 및 검증 (Cargo 패키지 common)
@@ -64,9 +65,28 @@ Primary monitor: 2560x1440
 Captured frame: 2560x1440 BGRA8 (14745600 bytes of pixel data)
 ```
 
-T01의 macOS 기본 빌드와 DXGI/MFT 목록·드라이버 정보 기록, T02의 1080p 출력 선택 및 연속 캡처의 FPS·프레임 간격 측정은 후속 작업이다.
+#### 가상 모니터 검증 기록
 
-**다음 작업은 자체 가상 디스플레이 PoC다.** Microsoft IddCx 샘플 기반 드라이버로 1080p 60Hz SDR 가상 화면 한 대를 생성하고, 호스트에서 해당 출력을 선택한다. 물리 모니터를 끈 상태에서 1920×1080 프레임을 캡처할 수 있는지와 종료 후 화면 구성이 복원되는지 확인한다. 이후 물리 화면과 가상 화면의 프레임 간격·드롭을 동일한 조건에서 비교하고, Mac 스트리밍이 연결되면 입력부터 화면 반응까지의 지연도 비교한다.
+Microsoft IddCx 샘플을 수정해 `Vifrost` 가상 모니터 한 대를 생성했다. 샘플 드라이버는 별도로 빌드하며, `IddSampleApp.exe`를 실행하는 동안 가상 모니터를 사용할 수 있다. PoC에서 등록한 화면 모드는 1920×1080의 60·120·144Hz, 2560×1440의 60Hz, 1024×768의 60Hz다. 선호 모드는 1920×1080 60Hz다.
+
+| 검증 항목 | 상태 |
+|---|---|
+| `cargo run -p server -- --display Vifrost` | RTX 3080에서 `Vifrost (1920x1080 @ 60.00 Hz)`와 `1920x1080 BGRA8` 프레임 획득 확인 |
+| 물리 모니터 전원을 끈 상태에서 `--display Vifrost` | 가상 모니터의 1920×1080 프레임 획득 확인 |
+| 물리 모니터가 켜진 상태에서 `cargo run -p server` | 자동 선택 추가 후에도 물리 주 모니터의 2560×1440 캡처 확인 |
+| 물리 모니터 전원을 끈 상태에서 `cargo run -p server` | `--display` 없이 `Vifrost` 자동 선택 및 1920×1080 BGRA8 프레임 획득 확인 |
+
+물리 모니터 전원을 끈 상태에서 `cargo run -p server`를 실행한 결과는 아래와 같다.
+
+```text
+GPU: NVIDIA GeForce RTX 3080
+Display: Vifrost (1920x1080 @ 60.00 Hz)
+Captured frame: 1920x1080 BGRA8 (8294400 bytes of pixel data)
+```
+
+같은 환경의 Sunshine·Moonlight 테스트에서는 물리 모니터 신호가 끊기자 MacBook의 원격 화면이 `Vifrost`로 전환되는 것을 관찰했다.
+
+T01의 macOS 기본 빌드와 DXGI/MFT 목록·드라이버 정보 기록은 후속 작업이다. T02에서는 가상 장치를 종료한 뒤 화면 구성이 복원되는지 확인하고, 물리 화면과 가상 화면의 FPS·프레임 간격·드롭을 같은 조건에서 측정한다. Mac 스트리밍이 연결되면 입력부터 화면 반응까지의 지연도 비교한다.
 
 ### Phase 1 — 사용 가능한 엔진 MVP (3-4주)
 
