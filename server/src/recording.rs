@@ -1,27 +1,21 @@
 use crate::capture::CaptureSession;
 use crate::encoder::{enumerate_h264_encoders, with_media_foundation};
+use crate::mf_video::{adapter_luid, device_manager, nv12_sample, video_type};
 use crate::video_processor::Nv12Converter;
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::E_POINTER;
-use windows::Win32::Graphics::Direct3D11::{ID3D11Device, ID3D11Multithread, ID3D11Texture2D};
-use windows::Win32::Graphics::Dxgi::IDXGIDevice;
+use windows::Win32::Graphics::Direct3D11::ID3D11Device;
 use windows::Win32::Media::MediaFoundation::{
-    IMF2DBuffer, IMFAttributes, IMFByteStream, IMFMediaType, MF_ACCESSMODE_WRITE,
-    MF_E_TOPO_CODEC_NOT_FOUND, MF_FILEFLAGS_NONE, MF_MT_AVG_BITRATE, MF_MT_FRAME_RATE,
-    MF_MT_FRAME_SIZE, MF_MT_INTERLACE_MODE, MF_MT_MAJOR_TYPE, MF_MT_MPEG2_PROFILE,
-    MF_MT_PIXEL_ASPECT_RATIO, MF_MT_SUBTYPE, MF_MT_TRANSFER_FUNCTION, MF_MT_VIDEO_NOMINAL_RANGE,
-    MF_MT_VIDEO_PRIMARIES, MF_MT_YUV_MATRIX, MF_OPENMODE_FAIL_IF_EXIST,
+    IMFAttributes, IMFByteStream, MF_ACCESSMODE_WRITE, MF_E_TOPO_CODEC_NOT_FOUND,
+    MF_FILEFLAGS_NONE, MF_MT_AVG_BITRATE, MF_MT_MPEG2_PROFILE, MF_OPENMODE_FAIL_IF_EXIST,
     MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, MF_SINK_WRITER_D3D_MANAGER,
-    MF_TRANSCODE_CONTAINERTYPE, MFCreateAttributes, MFCreateDXGIDeviceManager,
-    MFCreateDXGISurfaceBuffer, MFCreateFile, MFCreateMediaType, MFCreateSample,
-    MFCreateSinkWriterFromURL, MFMediaType_Video, MFNominalRange_16_235,
+    MF_TRANSCODE_CONTAINERTYPE, MFCreateAttributes, MFCreateFile, MFCreateSinkWriterFromURL,
     MFTranscodeContainerType_MPEG4, MFVideoFormat_H264, MFVideoFormat_NV12,
-    MFVideoInterlace_Progressive, MFVideoPrimaries_BT709, MFVideoTransFunc_709,
-    MFVideoTransferMatrix_BT709, eAVEncH264VProfile_Main,
+    eAVEncH264VProfile_Main,
 };
-use windows::core::{Error, GUID, Interface, PCWSTR, Result};
+use windows::core::{Error, GUID, PCWSTR, Result};
 
 const WIDTH: u32 = 1920;
 const HEIGHT: u32 = 1080;
@@ -67,9 +61,7 @@ pub fn record_clip(session: &mut CaptureSession, path: &Path) -> Result<()> {
 
 fn writer_attributes(device: &ID3D11Device) -> Result<IMFAttributes> {
     unsafe {
-        let dxgi_device: IDXGIDevice = device.cast()?;
-        let adapter = dxgi_device.GetAdapter()?.GetDesc()?;
-        let encoders = enumerate_h264_encoders(Some(adapter.AdapterLuid)).map_err(|error| {
+        let encoders = enumerate_h264_encoders(Some(adapter_luid(device)?)).map_err(|error| {
             stage(
                 "Find hardware H.264 encoders for the capture adapter",
                 error,
@@ -81,15 +73,7 @@ fn writer_attributes(device: &ID3D11Device) -> Result<IMFAttributes> {
                 "No hardware H.264 encoder is registered for the capture adapter",
             ));
         }
-        let _ = device
-            .cast::<ID3D11Multithread>()?
-            .SetMultithreadProtected(true);
-        let mut token = 0;
-        let mut manager = None;
-        MFCreateDXGIDeviceManager(&mut token, &mut manager)?;
-        let manager =
-            manager.ok_or_else(|| Error::new(E_POINTER, "Missing DXGI device manager"))?;
-        manager.ResetDevice(device, token)?;
+        let manager = device_manager(device)?;
 
         let mut attributes = None;
         MFCreateAttributes(&mut attributes, 4)?;
@@ -112,12 +96,16 @@ fn write_clip(
     unsafe {
         let writer = MFCreateSinkWriterFromURL(PCWSTR::null(), file, attributes)
             .map_err(|error| stage("Create Media Foundation sink writer", error))?;
-        let output = video_type(&MFVideoFormat_H264)?;
+        let output = video_type(&MFVideoFormat_H264, WIDTH, HEIGHT, FPS)?;
         output.SetUINT32(&MF_MT_AVG_BITRATE, BITRATE)?;
         output.SetUINT32(&MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_Main.0 as u32)?;
         let stream = writer.AddStream(&output)?;
         writer
-            .SetInputMediaType(stream, &video_type(&MFVideoFormat_NV12)?, None)
+            .SetInputMediaType(
+                stream,
+                &video_type(&MFVideoFormat_NV12, WIDTH, HEIGHT, FPS)?,
+                None,
+            )
             .map_err(|error| stage("Configure hardware H.264 encoder with NV12 input", error))?;
         writer
             .BeginWriting()
@@ -131,13 +119,7 @@ fn write_clip(
             let texture = converter
                 .convert()
                 .map_err(|error| stage("Convert BGRA to NV12", error))?;
-            let buffer = MFCreateDXGISurfaceBuffer(&ID3D11Texture2D::IID, &texture, 0, false)?;
-            buffer.SetCurrentLength(buffer.cast::<IMF2DBuffer>()?.GetContiguousLength()?)?;
-            let sample = MFCreateSample()?;
-            sample.AddBuffer(&buffer)?;
-            let timestamp = |index: u32| i64::from(index) * 10_000_000 / i64::from(FPS);
-            sample.SetSampleTime(timestamp(frame))?;
-            sample.SetSampleDuration(timestamp(frame + 1) - timestamp(frame))?;
+            let sample = nv12_sample(&texture, u64::from(frame), FPS)?;
             writer
                 .WriteSample(stream, &sample)
                 .map_err(|error| stage("Encode NV12 frame", error))?;
@@ -145,26 +127,6 @@ fn write_clip(
         writer
             .Finalize()
             .map_err(|error| stage("Finalize MP4", error))
-    }
-}
-
-fn video_type(subtype: &GUID) -> Result<IMFMediaType> {
-    unsafe {
-        let media_type = MFCreateMediaType()?;
-        media_type.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)?;
-        media_type.SetGUID(&MF_MT_SUBTYPE, subtype)?;
-        media_type.SetUINT64(
-            &MF_MT_FRAME_SIZE,
-            (u64::from(WIDTH) << 32) | u64::from(HEIGHT),
-        )?;
-        media_type.SetUINT64(&MF_MT_FRAME_RATE, (u64::from(FPS) << 32) | 1)?;
-        media_type.SetUINT64(&MF_MT_PIXEL_ASPECT_RATIO, (1 << 32) | 1)?;
-        media_type.SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32)?;
-        media_type.SetUINT32(&MF_MT_YUV_MATRIX, MFVideoTransferMatrix_BT709.0 as u32)?;
-        media_type.SetUINT32(&MF_MT_VIDEO_PRIMARIES, MFVideoPrimaries_BT709.0 as u32)?;
-        media_type.SetUINT32(&MF_MT_TRANSFER_FUNCTION, MFVideoTransFunc_709.0 as u32)?;
-        media_type.SetUINT32(&MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235.0 as u32)?;
-        Ok(media_type)
     }
 }
 

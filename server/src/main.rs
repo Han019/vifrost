@@ -5,19 +5,26 @@ mod display;
 #[cfg(windows)]
 mod encoder;
 #[cfg(windows)]
+mod live_h264;
+#[cfg(windows)]
+mod mf_video;
+#[cfg(windows)]
 mod recording;
+#[cfg(windows)]
+mod streaming;
 #[cfg(windows)]
 mod video_processor;
 
 #[cfg(windows)]
 fn main() -> std::process::ExitCode {
+    use std::net::SocketAddr;
     use std::num::NonZeroU32;
     use std::path::Path;
     use std::process::ExitCode;
     use std::time::Duration;
     use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 
-    const USAGE: &str = "Usage: server [--display <name>] [--benchmark-seconds <positive integer>]\n       server [--display <name>] --record <output.mp4>\n       server --list-encoders";
+    const USAGE: &str = "Usage: server [--display <name>] [--benchmark-seconds <positive integer>]\n       server [--display <name>] --record <output.mp4>\n       server [--display <name>] --stream <IP:port>\n       server --list-encoders";
     let args: Vec<_> = std::env::args().skip(1).collect();
     match args.as_slice() {
         [flag] if flag == "--help" || flag == "-h" => {
@@ -49,6 +56,7 @@ fn main() -> std::process::ExitCode {
     let mut display_name = None;
     let mut benchmark_duration = None;
     let mut recording_path = None;
+    let mut stream_address = None;
     while let Some(flag) = args.next() {
         match flag.as_str() {
             "--display" if display_name.is_none() => {
@@ -61,7 +69,7 @@ fn main() -> std::process::ExitCode {
                 };
                 display_name = Some(name);
             }
-            "--benchmark-seconds" if benchmark_duration.is_none() && recording_path.is_none() => {
+            "--benchmark-seconds" if benchmark_duration.is_none() => {
                 let Some(seconds) = args
                     .next()
                     .and_then(|value| value.parse::<NonZeroU32>().ok())
@@ -71,7 +79,7 @@ fn main() -> std::process::ExitCode {
                 };
                 benchmark_duration = Some(Duration::from_secs(u64::from(seconds.get())));
             }
-            "--record" if recording_path.is_none() && benchmark_duration.is_none() => {
+            "--record" if recording_path.is_none() => {
                 let Some(path) = args.next().filter(|path| {
                     !path.starts_with("--")
                         && Path::new(path)
@@ -83,11 +91,45 @@ fn main() -> std::process::ExitCode {
                 };
                 recording_path = Some(path);
             }
+            "--stream" if stream_address.is_none() => {
+                let Some(address) = args
+                    .next()
+                    .and_then(|value| value.parse::<SocketAddr>().ok())
+                else {
+                    eprintln!("{USAGE}");
+                    return ExitCode::from(2);
+                };
+                stream_address = Some(address);
+            }
             _ => {
                 eprintln!("{USAGE}");
                 return ExitCode::from(2);
             }
         }
+    }
+
+    let selected_modes = [
+        benchmark_duration.is_some(),
+        recording_path.is_some(),
+        stream_address.is_some(),
+    ];
+    if selected_modes
+        .into_iter()
+        .filter(|selected| *selected)
+        .count()
+        > 1
+    {
+        eprintln!("{USAGE}");
+        return ExitCode::from(2);
+    }
+    if let Some(address) = stream_address {
+        return match streaming::serve(address, display_name) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("WebRTC streaming failed: {error}");
+                ExitCode::FAILURE
+            }
+        };
     }
 
     let display = match display_name

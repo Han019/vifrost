@@ -29,6 +29,13 @@ pub fn with_media_foundation<T>(run: impl FnOnce() -> Result<T>) -> Result<T> {
 }
 
 pub fn enumerate_h264_encoders(adapter: Option<LUID>) -> Result<Vec<String>> {
+    hardware_h264_activations(adapter)?
+        .iter()
+        .map(encoder_name)
+        .collect()
+}
+
+pub fn hardware_h264_activations(adapter: Option<LUID>) -> Result<Vec<IMFActivate>> {
     let output_type = MFT_REGISTER_TYPE_INFO {
         guidMajorType: MFMediaType_Video,
         guidSubtype: MFVideoFormat_H264,
@@ -72,10 +79,9 @@ pub fn enumerate_h264_encoders(adapter: Option<LUID>) -> Result<Vec<String>> {
 
         // MFTEnum2 transfers ownership of each COM reference and the array.
         let entries = slice::from_raw_parts_mut(activations, count as usize);
-        let names = entries.iter().flatten().map(encoder_name).collect();
-        ptr::drop_in_place(entries);
+        let result = entries.iter_mut().filter_map(Option::take).collect();
         CoTaskMemFree(Some(activations.cast()));
-        names
+        Ok(result)
     }
 }
 
