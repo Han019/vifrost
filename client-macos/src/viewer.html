@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Vifrost</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; height: 100vh; display: grid; grid-template-rows: auto minmax(0, 1fr);
+    background: #101114; color: #eee; font: 14px system-ui, sans-serif;
+  }
+  header { display: flex; align-items: center; gap: 14px; padding: 10px 14px; }
+  button {
+    padding: 6px 14px; border: 1px solid #565a65; border-radius: 6px;
+    background: #292c33; color: inherit; font: inherit; white-space: nowrap;
+  }
+  video { display: block; width: 100%; height: 100%; background: #000; object-fit: contain; }
+</style>
+<header>
+  <button type="button">연결</button>
+  <span id="status" role="status">연결 대기</span>
+</header>
+<video autoplay playsinline muted aria-label="Windows 화면"></video>
+<script>
+  const button = document.querySelector("button");
+  const status = document.querySelector("#status");
+  const video = document.querySelector("video");
+  let session;
+
+  function end(message) {
+    const previous = session;
+    session = undefined;
+    previous?.abort.abort();
+    previous?.peer.close();
+    video.srcObject = null;
+    button.textContent = "연결";
+    status.textContent = message;
+  }
+
+  async function connect() {
+    let current;
+    try {
+      const peer = new RTCPeerConnection();
+      const abort = new AbortController();
+      current = session = { peer, abort };
+      button.textContent = "연결 종료";
+      status.textContent = "WebRTC 연결 준비 중";
+      const deadline = setTimeout(() => {
+        if (session === current) end("연결 또는 첫 영상 수신 시간이 초과됐습니다.");
+      }, 40000);
+      abort.signal.addEventListener("abort", () => clearTimeout(deadline), { once: true });
+      video.addEventListener("playing", () => {
+        clearTimeout(deadline);
+        status.textContent = "재생 중";
+      }, { signal: abort.signal });
+
+      peer.ontrack = ({ track }) => {
+        if (session === current && track.kind === "video") {
+          video.srcObject = new MediaStream([track]);
+        }
+      };
+      peer.onconnectionstatechange = () => {
+        if (session !== current) return;
+        if (["failed", "closed"].includes(peer.connectionState)) {
+          end("WebRTC 연결이 끊겼습니다.");
+        } else if (peer.connectionState === "disconnected") {
+          end("네트워크 연결이 끊겼습니다. 다시 연결해 주세요.");
+        } else if (peer.connectionState === "connected" && video.paused) {
+          status.textContent = "연결됨 · 영상 대기 중";
+        }
+      };
+
+      const receiver = peer.addTransceiver("video", { direction: "recvonly" });
+      const capabilities = RTCRtpReceiver.getCapabilities("video");
+      const h264 = capabilities?.codecs.filter(codec => codec.mimeType.toLowerCase() === "video/h264");
+      if (h264?.length && receiver.setCodecPreferences) receiver.setCodecPreferences(h264);
+      await peer.setLocalDescription(await peer.createOffer());
+      await new Promise((resolve, reject) => {
+        if (abort.signal.aborted) return reject(abort.signal.reason);
+        if (peer.iceGatheringState === "complete") return resolve();
+        peer.addEventListener("icegatheringstatechange", () => {
+          if (peer.iceGatheringState === "complete") resolve();
+        }, { signal: abort.signal });
+        abort.signal.addEventListener("abort", () => reject(abort.signal.reason), { once: true });
+      });
+
+      status.textContent = "Windows 서버에 연결 요청 중";
+      const response = await fetch("/offer", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(peer.localDescription),
+        signal: abort.signal,
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}: ${await response.text()}`);
+      await peer.setRemoteDescription(await response.json());
+    } catch (error) {
+      if (session === current) end(error.message);
+    }
+  }
+
+  button.onclick = () => {
+    if (session) end("연결 종료");
+    else void connect();
+  };
+  window.addEventListener("pagehide", () => end("연결 종료"));
+</script>
+</html>
