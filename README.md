@@ -2,7 +2,7 @@
 
 Windows PC에서 실행 중인 게임과 데스크톱을 Mac에서 스트리밍하고 조작하기 위한 개인 프로젝트입니다. Windows 호스트가 화면과 시스템 소리를 보내고, macOS 게스트가 키보드와 마우스 입력을 호스트로 전달합니다.
 
-현재는 Windows 호스트의 캡처 경로를 검증하는 단계입니다. 실제 Windows PC에서 DXGI로 주 모니터의 화면 한 프레임을 캡처했습니다.
+현재는 Windows 호스트의 캡처 경로를 검증하는 단계입니다. 실제 Windows PC에서 DXGI로 물리 모니터의 프레임을 캡처했고, 물리 모니터를 끈 상태에서도 `Vifrost` 가상 모니터의 프레임을 캡처했습니다.
 
 ## Windows 화면 캡처 실행
 
@@ -13,7 +13,20 @@ cargo build -p server --locked
 cargo run -p server
 ```
 
-캡처에 성공하면 GPU 이름, 주 모니터 해상도, 프레임 크기와 픽셀 형식이 출력됩니다. 프레임은 실행 중에 GPU 텍스처로 유지되며, CLI는 로그를 출력한 뒤 종료합니다. 실제 기기 결과는 [개발 로드맵의 물리 모니터 검증 기록](docs/03-development-roadmap.md#물리-모니터-검증-기록)에서 확인할 수 있습니다.
+기본 실행에서는 주 모니터를 캡처합니다. Windows가 `Vifrost`를 주 모니터로 전환했거나, 기존 주 모니터의 DXGI 출력이 끊겼을 때 `Vifrost`가 활성 상태라면 가상 모니터를 사용합니다. 특정 화면을 지정하려면 `cargo run -p server -- --display Vifrost`를 실행합니다.
+
+캡처에 성공하면 GPU 이름, 캡처 대상 해상도, 프레임 크기와 픽셀 형식이 출력됩니다. `Vifrost`를 캡처하면 디스플레이 이름과 Windows가 보고하는 주사율도 확인할 수 있습니다. CLI는 프레임 한 장을 GPU 텍스처로 가져와 로그를 출력하고 종료합니다.
+
+### 물리 모니터를 끈 상태에서 확인
+
+별도로 빌드·등록한 Microsoft IddCx 샘플의 `IddSampleApp.exe`를 실행한 채, Windows의 **설정 → 시스템 → 디스플레이**에서 `Vifrost`를 활성화하고 **1920×1080 / 60Hz**로 설정합니다. 아래 명령을 실행하고 대기 중에 물리 모니터 전원을 끕니다. 캡처가 끝난 뒤 모니터를 다시 켜서 로그를 확인합니다.
+
+```powershell
+Start-Sleep -Seconds 15
+cargo run -p server
+```
+
+실제 Windows PC에서 물리 모니터의 전원을 끈 뒤 `--display` 옵션 없이 실행해 `Vifrost`가 자동으로 선택되고 1920×1080 BGRA8 프레임이 캡처되는 것을 확인했습니다. [실제 기기 로그](docs/03-development-roadmap.md#가상-모니터-검증-기록)
 
 ## 초기 개발 범위
 
