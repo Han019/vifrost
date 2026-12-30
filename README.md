@@ -41,6 +41,24 @@ cargo run -p server
 
 실제 Windows PC에서 물리 모니터의 전원을 끈 뒤 `--display` 옵션 없이 실행해 `Vifrost`가 자동으로 선택되고 1920×1080 BGRA8 프레임이 캡처되는 것을 확인했습니다. [실제 기기 로그](docs/03-development-roadmap.md#가상-모니터-검증-기록)
 
+## 하드웨어 H.264 인코더 확인
+
+```powershell
+cargo run -p server -- --list-encoders
+```
+
+Windows Media Foundation에 등록된 하드웨어 H.264 비디오 인코더의 개수와 이름을 출력합니다. 이 명령은 인코더 목록만 조회합니다.
+
+### H.264 테스트 영상 녹화
+
+Windows 11 25H2 이상에서 NVIDIA GPU에 연결된 디스플레이를 선택한 뒤 실행합니다.
+
+```powershell
+cargo run -p server --release -- --record capture.mp4
+```
+
+`--display Vifrost`를 추가하면 활성 상태인 가상 모니터를 선택합니다. D3D11에서 화면을 NV12로 변환하고, Media Foundation의 하드웨어 H.264 인코더로 **1920×1080, 30fps, 3초** 분량의 무음 MP4를 만듭니다. 이미 있는 파일은 덮어쓰지 않습니다.
+
 ## 초기 개발 범위
 
 - Windows 11 호스트 1대와 macOS 네이티브 게스트 1대를 LAN에서 연결합니다.
@@ -62,7 +80,7 @@ iOS 게스트는 macOS LAN MVP가 완성된 이후 개발합니다.
 | 경로 | 역할 |
 | --- | --- |
 | `server/` | Windows Rust 호스트. DXGI 단일 프레임 캡처 CLI 구현. 소리 캡처, 인코딩, 세션, 입력 처리 예정 |
-| `client/` | macOS 네이티브 게스트. 영상·소리 수신, 렌더링, 입력 전송 예정 |
+| `client-macos/` | macOS 네이티브 게스트 (Cargo 패키지 `client-macos`). 영상·소리 수신, 렌더링, 입력 전송 예정 |
 | `common/` | 호스트와 게스트가 공유하는 프로토콜 및 메시지 검증용 Rust 라이브러리 예정 |
 | [`docs/`](docs/) | 제품 기획, 기술 설계, 개발 및 검증 계획 |
 | [`.github/workflows/ci.yaml`](.github/workflows/ci.yaml) | Windows 호스트와 macOS 게스트를 각각 빌드하고 검사하는 GitHub Actions 워크플로 |

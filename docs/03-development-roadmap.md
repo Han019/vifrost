@@ -10,14 +10,14 @@
 
 ```
 vifrost/
-├── Cargo.toml                 # server, client, common을 포함하는 Rust workspace
+├── Cargo.toml                 # server, client-macos, common을 포함하는 Rust workspace
 ├── Cargo.lock                 # CI에서 사용하는 잠금 파일
 ├── server/                    # Windows 호스트 (Cargo 패키지 server)
 │   └── src/
 │       ├── main.rs            # 단일 프레임 캡처 CLI
 │       ├── capture.rs         # DXGI 캡처와 기본 출력 선택
 │       └── display.rs         # 활성 디스플레이 이름과 출력 소스 조회
-├── client/                    # macOS 게스트 (Cargo 패키지 client)
+├── client-macos/              # macOS 게스트 (Cargo 패키지 client-macos)
 │   └── src/                   # 수신, 렌더링, 입력, 연결 UI
 ├── common/                    # 프로토콜 및 검증 (Cargo 패키지 common)
 ├── docs/

@@ -1,0 +1,80 @@
+use std::{ptr, slice};
+use windows::Win32::Foundation::E_POINTER;
+use windows::Win32::Media::MediaFoundation::{
+    IMFActivate, MF_E_ATTRIBUTENOTFOUND, MF_VERSION, MFMediaType_Video, MFSTARTUP_NOSOCKET,
+    MFShutdown, MFStartup, MFT_CATEGORY_VIDEO_ENCODER, MFT_ENUM_FLAG_HARDWARE,
+    MFT_FRIENDLY_NAME_Attribute, MFT_REGISTER_TYPE_INFO, MFTEnumEx, MFVideoFormat_H264,
+};
+use windows::Win32::System::Com::{
+    COINIT_MULTITHREADED, CoInitializeEx, CoTaskMemFree, CoUninitialize,
+};
+use windows::core::{Error, Result};
+
+pub fn list_h264_encoders() -> Result<Vec<String>> {
+    with_media_foundation(enumerate_h264_encoders)
+}
+
+pub fn with_media_foundation<T>(run: impl FnOnce() -> Result<T>) -> Result<T> {
+    unsafe {
+        CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
+        let result = MFStartup(MF_VERSION, MFSTARTUP_NOSOCKET).and_then(|()| {
+            let result = run();
+            let shutdown = MFShutdown();
+            result.and_then(|value| shutdown.map(|()| value))
+        });
+        CoUninitialize();
+        result
+    }
+}
+
+fn enumerate_h264_encoders() -> Result<Vec<String>> {
+    let output_type = MFT_REGISTER_TYPE_INFO {
+        guidMajorType: MFMediaType_Video,
+        guidSubtype: MFVideoFormat_H264,
+    };
+    let mut activations = ptr::null_mut();
+    let mut count = 0;
+
+    unsafe {
+        MFTEnumEx(
+            MFT_CATEGORY_VIDEO_ENCODER,
+            MFT_ENUM_FLAG_HARDWARE,
+            None,
+            Some(&output_type),
+            &mut activations,
+            &mut count,
+        )?;
+        if count == 0 {
+            CoTaskMemFree(Some(activations.cast()));
+            return Ok(Vec::new());
+        }
+        if activations.is_null() {
+            return Err(Error::new(
+                E_POINTER,
+                "MFTEnumEx returned no activation array",
+            ));
+        }
+
+        // MFTEnumEx transfers ownership of each COM reference and the array.
+        let entries = slice::from_raw_parts_mut(activations, count as usize);
+        let names = entries.iter().flatten().map(encoder_name).collect();
+        ptr::drop_in_place(entries);
+        CoTaskMemFree(Some(activations.cast()));
+        names
+    }
+}
+
+fn encoder_name(activation: &IMFActivate) -> Result<String> {
+    unsafe {
+        let length = match activation.GetStringLength(&MFT_FRIENDLY_NAME_Attribute) {
+            Ok(length) => length as usize,
+            Err(error) if error.code() == MF_E_ATTRIBUTENOTFOUND => {
+                return Ok(String::from("(name unavailable)"));
+            }
+            Err(error) => return Err(error),
+        };
+        let mut name = vec![0; length + 1];
+        activation.GetString(&MFT_FRIENDLY_NAME_Attribute, &mut name, None)?;
+        Ok(String::from_utf16_lossy(&name[..length]))
+    }
+}

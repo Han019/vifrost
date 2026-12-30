@@ -3,8 +3,9 @@ use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{E_POINTER, HMODULE, POINT};
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_UNKNOWN;
 use windows::Win32::Graphics::Direct3D11::{
-    D3D11_CREATE_DEVICE_FLAG, D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT,
-    D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D,
+    D3D11_CREATE_DEVICE_FLAG, D3D11_CREATE_DEVICE_VIDEO_SUPPORT, D3D11_SDK_VERSION,
+    D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, D3D11CreateDevice, ID3D11Device,
+    ID3D11DeviceContext, ID3D11Texture2D,
 };
 use windows::Win32::Graphics::Dxgi::{
     CreateDXGIFactory1, DXGI_ERROR_ACCESS_LOST, DXGI_ERROR_DEVICE_REMOVED, DXGI_ERROR_DEVICE_RESET,
@@ -36,11 +37,12 @@ pub struct BenchmarkStats {
 
 pub fn capture_display<T>(
     display: Option<Display>,
+    video_support: bool,
     mut capture: impl FnMut(&mut CaptureSession) -> Result<T>,
 ) -> Result<(CaptureSession, Option<Display>, T)> {
     const VIRTUAL_DISPLAY_NAME: &str = "Vifrost";
     let mut run = |source_name: Option<&str>| -> Result<(CaptureSession, T)> {
-        let mut session = CaptureSession::open(source_name)?;
+        let mut session = CaptureSession::open(source_name, video_support)?;
         let result = capture(&mut session)?;
         Ok((session, result))
     };
@@ -90,7 +92,7 @@ pub fn capture_display<T>(
 }
 
 impl CaptureSession {
-    fn open(source_name: Option<&str>) -> Result<Self> {
+    fn open(source_name: Option<&str>, video_support: bool) -> Result<Self> {
         let (adapter, output, output_desc) = find_output(source_name)?;
 
         // The device must use the adapter that owns the selected output.
@@ -100,11 +102,16 @@ impl CaptureSession {
 
             let mut device = None;
             let mut context = None;
+            let flags = if video_support {
+                D3D11_CREATE_DEVICE_VIDEO_SUPPORT
+            } else {
+                D3D11_CREATE_DEVICE_FLAG::default()
+            };
             D3D11CreateDevice(
                 &adapter,
                 D3D_DRIVER_TYPE_UNKNOWN,
                 HMODULE::default(),
-                D3D11_CREATE_DEVICE_FLAG::default(),
+                flags,
                 None,
                 D3D11_SDK_VERSION,
                 Some(&mut device),
@@ -146,6 +153,16 @@ impl CaptureSession {
 
     pub fn texture_desc(&self) -> Option<&D3D11_TEXTURE2D_DESC> {
         self.texture.as_ref().map(|(_, desc)| desc)
+    }
+
+    pub fn video_resources(&self) -> (&ID3D11Device, &ID3D11DeviceContext, &ID3D11Texture2D) {
+        let (texture, _) = self.texture.as_ref().expect("snapshot texture initialized");
+        (&self.device, &self.context, texture)
+    }
+
+    pub fn refresh_video_frame(&mut self) -> Result<()> {
+        self.acquire(0, false)?;
+        Ok(())
     }
 
     pub fn benchmark(&mut self, duration: Duration) -> Result<BenchmarkStats> {

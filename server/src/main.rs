@@ -2,31 +2,53 @@
 mod capture;
 #[cfg(windows)]
 mod display;
+#[cfg(windows)]
+mod encoder;
+#[cfg(windows)]
+mod recording;
+#[cfg(windows)]
+mod video_processor;
 
 #[cfg(windows)]
 fn main() -> std::process::ExitCode {
     use std::num::NonZeroU32;
+    use std::path::Path;
     use std::process::ExitCode;
     use std::time::Duration;
     use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 
-    const USAGE: &str = "Usage: server [--display <name>] [--benchmark-seconds <positive integer>]";
-    let mut args = std::env::args().skip(1).peekable();
-    if args
-        .peek()
-        .is_some_and(|arg| arg == "--help" || arg == "-h")
-    {
-        args.next();
-        if args.next().is_none() {
+    const USAGE: &str = "Usage: server [--display <name>] [--benchmark-seconds <positive integer>]\n       server [--display <name>] --record <output.mp4>\n       server --list-encoders";
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    match args.as_slice() {
+        [flag] if flag == "--help" || flag == "-h" => {
             println!("{USAGE}");
             return ExitCode::SUCCESS;
         }
-        eprintln!("{USAGE}");
-        return ExitCode::from(2);
+        [flag] if flag == "--list-encoders" => {
+            return match encoder::list_h264_encoders() {
+                Ok(encoders) => {
+                    println!(
+                        "Media Foundation hardware H.264 encoders: {}",
+                        encoders.len()
+                    );
+                    for name in encoders {
+                        println!("- {name}");
+                    }
+                    ExitCode::SUCCESS
+                }
+                Err(error) => {
+                    eprintln!("Encoder enumeration failed: {error}");
+                    ExitCode::FAILURE
+                }
+            };
+        }
+        _ => {}
     }
 
+    let mut args = args.into_iter();
     let mut display_name = None;
     let mut benchmark_duration = None;
+    let mut recording_path = None;
     while let Some(flag) = args.next() {
         match flag.as_str() {
             "--display" if display_name.is_none() => {
@@ -39,7 +61,7 @@ fn main() -> std::process::ExitCode {
                 };
                 display_name = Some(name);
             }
-            "--benchmark-seconds" if benchmark_duration.is_none() => {
+            "--benchmark-seconds" if benchmark_duration.is_none() && recording_path.is_none() => {
                 let Some(seconds) = args
                     .next()
                     .and_then(|value| value.parse::<NonZeroU32>().ok())
@@ -48,6 +70,18 @@ fn main() -> std::process::ExitCode {
                     return ExitCode::from(2);
                 };
                 benchmark_duration = Some(Duration::from_secs(u64::from(seconds.get())));
+            }
+            "--record" if recording_path.is_none() && benchmark_duration.is_none() => {
+                let Some(path) = args.next().filter(|path| {
+                    !path.starts_with("--")
+                        && Path::new(path)
+                            .extension()
+                            .is_some_and(|extension| extension.eq_ignore_ascii_case("mp4"))
+                }) else {
+                    eprintln!("{USAGE}");
+                    return ExitCode::from(2);
+                };
+                recording_path = Some(path);
             }
             _ => {
                 eprintln!("{USAGE}");
@@ -67,11 +101,13 @@ fn main() -> std::process::ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let result = capture::capture_display(display, |session| match benchmark_duration {
-        Some(duration) => session.benchmark(duration).map(Some),
-        None => session.capture_snapshot().map(|()| None),
+    let result = capture::capture_display(display, recording_path.is_some(), |session| {
+        match benchmark_duration {
+            Some(duration) => session.benchmark(duration).map(Some),
+            None => session.capture_snapshot().map(|()| None),
+        }
     });
-    let (session, display, benchmark) = match result {
+    let (mut session, display, benchmark) = match result {
         Ok(result) => result,
         Err(error) => {
             eprintln!("DXGI capture failed: {error}");
@@ -91,6 +127,18 @@ fn main() -> std::process::ExitCode {
         println!(")");
     } else {
         println!("Primary monitor: {monitor_width}x{monitor_height}");
+    }
+    if let Some(path) = recording_path {
+        return match recording::record_clip(&mut session, Path::new(&path)) {
+            Ok(()) => {
+                println!("Saved H.264 video: {path}");
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("H.264 recording failed: {error}");
+                ExitCode::FAILURE
+            }
+        };
     }
     if let Some(stats) = benchmark {
         let elapsed = stats.elapsed.as_secs_f64();
