@@ -80,7 +80,7 @@ iOS 게스트는 macOS LAN MVP가 완성된 이후 개발합니다.
 | 경로 | 역할 |
 | --- | --- |
 | `server/` | Windows Rust 호스트. DXGI 단일 프레임 캡처 CLI 구현. 소리 캡처, 인코딩, 세션, 입력 처리 예정 |
-| `client/` | macOS 네이티브 게스트. 영상·소리 수신, 렌더링, 입력 전송 예정 |
+| `client-macos/` | macOS 네이티브 게스트 (Cargo 패키지 `client-macos`). 영상·소리 수신, 렌더링, 입력 전송 예정 |
 | `common/` | 호스트와 게스트가 공유하는 프로토콜 및 메시지 검증용 Rust 라이브러리 예정 |
 | [`docs/`](docs/) | 제품 기획, 기술 설계, 개발 및 검증 계획 |
 | [`.github/workflows/ci.yaml`](.github/workflows/ci.yaml) | Windows 호스트와 macOS 게스트를 각각 빌드하고 검사하는 GitHub Actions 워크플로 |

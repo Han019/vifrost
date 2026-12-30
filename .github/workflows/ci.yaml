@@ -61,7 +61,7 @@ jobs:
             workspace=$(changed Cargo.toml Cargo.lock .cargo/ rust-toolchain rust-toolchain.toml \
               rustfmt.toml .rustfmt.toml clippy.toml .clippy.toml)
             if [[ "$workspace" == false ]]; then
-              client=$(changed client/)
+              client=$(changed client-macos/)
               server=$(changed server/)
               common=$(changed common/)
             fi
@@ -128,7 +128,7 @@ jobs:
       - name: Check Formatting
         run: >-
           cargo fmt
-          ${{ needs.changes.outputs.client == 'true' && '-p client' || '' }}
+          ${{ needs.changes.outputs.client == 'true' && '-p client-macos' || '' }}
           ${{ needs.changes.outputs.server == 'true' && '-p server' || '' }}
           ${{ needs.changes.outputs.common == 'true' && '-p common' || '' }}
           -- --check
@@ -200,13 +200,13 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Clippy
-        run: cargo clippy -p client ${{ needs.changes.outputs.common == 'true' && '-p common' || '' }} --all-targets --locked -- -D warnings
+        run: cargo clippy -p client-macos ${{ needs.changes.outputs.common == 'true' && '-p common' || '' }} --all-targets --locked -- -D warnings
 
       - name: Debug Build
-        run: cargo build -p client --locked
+        run: cargo build -p client-macos --locked
 
       - name: Unit and Integration Tests
-        run: cargo test -p client ${{ needs.changes.outputs.common == 'true' && '-p common' || '' }} --locked
+        run: cargo test -p client-macos ${{ needs.changes.outputs.common == 'true' && '-p common' || '' }} --locked
 
       - name: Release Build
-        run: cargo build -p client --release --locked
+        run: cargo build -p client-macos --release --locked

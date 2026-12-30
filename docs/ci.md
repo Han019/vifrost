@@ -19,7 +19,7 @@ GitHub Actions에서 Windows Rust 호스트와 macOS 네이티브 게스트의 �
 | 대상 | 경로 및 Cargo 패키지 | 운영체제 |
 |---|---|---|
 | 호스트 (Server) | `server/`, `server` | Windows |
-| 게스트 (Client) | `client/`, `client` | macOS |
+| 게스트 (Client) | `client-macos/`, `client-macos` | macOS |
 | 공통 프로토콜 및 로직 | `common/`, `common` | Windows 및 macOS |
 
 워크플로의 Cargo 작업은 루트 `Cargo.toml`, `Cargo.lock`과 위 패키지를 사용한다.
@@ -62,7 +62,7 @@ PR은 대상 브랜치와의 공통 조상부터 PR의 최신 커밋까지 변�
 
 | 변경 경로 | 커밋 메시지 검사 외 실행 작업 |
 |---|---|
-| `client/` | 클라이언트 포맷 검사 및 macOS CI |
+| `client-macos/` | 클라이언트 포맷 검사 및 macOS CI |
 | `server/` | 서버 포맷 검사 및 Windows CI |
 | `common/` | 공통 패키지 포맷 검사 및 Windows·macOS CI |
 | 루트 Cargo·Rust 설정 | 세 패키지 포맷 검사 및 Windows·macOS CI |
@@ -80,7 +80,7 @@ PR은 대상 브랜치와의 공통 조상부터 PR의 최신 커밋까지 변�
 | `format-check` | 선택된 Rust 패키지의 포맷 확인 |
 | `workflow-check` | `actionlint`로 GitHub Actions 워크플로 검사 |
 | `server` | Windows에서 `server`의 Clippy·테스트 및 Debug·Release 빌드. `common`이 선택된 경우 해당 패키지의 Clippy·테스트도 실행 |
-| `client` | macOS에서 `client`의 Clippy·테스트 및 Debug·Release 빌드. `common`이 선택된 경우 해당 패키지의 Clippy·테스트도 실행 |
+| `client` | macOS에서 `client-macos`의 Clippy·테스트 및 Debug·Release 빌드. `common`이 선택된 경우 해당 패키지의 Clippy·테스트도 실행 |
 
 ```mermaid
 flowchart TD
