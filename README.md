@@ -51,7 +51,7 @@ Windows Media Foundation에 등록된 하드웨어 H.264 비디오 인코더의 
 
 ### H.264 테스트 영상 녹화
 
-Windows 11 25H2 이상에서 NVIDIA GPU에 연결된 디스플레이를 선택한 뒤 실행합니다.
+Windows 11 25H2 이상에서 실행합니다. 캡처할 디스플레이의 GPU에 Media Foundation 하드웨어 H.264 인코더가 등록되어 있어야 합니다.
 
 ```powershell
 cargo run -p server --release -- --record capture.mp4

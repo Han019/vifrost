@@ -1,9 +1,10 @@
 use std::{ptr, slice};
-use windows::Win32::Foundation::E_POINTER;
+use windows::Win32::Foundation::{E_POINTER, LUID};
 use windows::Win32::Media::MediaFoundation::{
-    IMFActivate, MF_E_ATTRIBUTENOTFOUND, MF_VERSION, MFMediaType_Video, MFSTARTUP_NOSOCKET,
-    MFShutdown, MFStartup, MFT_CATEGORY_VIDEO_ENCODER, MFT_ENUM_FLAG_HARDWARE,
-    MFT_FRIENDLY_NAME_Attribute, MFT_REGISTER_TYPE_INFO, MFTEnumEx, MFVideoFormat_H264,
+    IMFActivate, MF_E_ATTRIBUTENOTFOUND, MF_VERSION, MFCreateAttributes, MFMediaType_Video,
+    MFSTARTUP_NOSOCKET, MFShutdown, MFStartup, MFT_CATEGORY_VIDEO_ENCODER, MFT_ENUM_ADAPTER_LUID,
+    MFT_ENUM_FLAG_HARDWARE, MFT_FRIENDLY_NAME_Attribute, MFT_REGISTER_TYPE_INFO, MFTEnum2,
+    MFVideoFormat_H264,
 };
 use windows::Win32::System::Com::{
     COINIT_MULTITHREADED, CoInitializeEx, CoTaskMemFree, CoUninitialize,
@@ -11,7 +12,7 @@ use windows::Win32::System::Com::{
 use windows::core::{Error, Result};
 
 pub fn list_h264_encoders() -> Result<Vec<String>> {
-    with_media_foundation(enumerate_h264_encoders)
+    with_media_foundation(|| enumerate_h264_encoders(None))
 }
 
 pub fn with_media_foundation<T>(run: impl FnOnce() -> Result<T>) -> Result<T> {
@@ -27,7 +28,7 @@ pub fn with_media_foundation<T>(run: impl FnOnce() -> Result<T>) -> Result<T> {
     }
 }
 
-fn enumerate_h264_encoders() -> Result<Vec<String>> {
+pub fn enumerate_h264_encoders(adapter: Option<LUID>) -> Result<Vec<String>> {
     let output_type = MFT_REGISTER_TYPE_INFO {
         guidMajorType: MFMediaType_Video,
         guidSubtype: MFVideoFormat_H264,
@@ -36,11 +37,25 @@ fn enumerate_h264_encoders() -> Result<Vec<String>> {
     let mut count = 0;
 
     unsafe {
-        MFTEnumEx(
+        let mut attributes = None;
+        if let Some(adapter) = adapter {
+            MFCreateAttributes(&mut attributes, 1)?;
+            let attributes = attributes
+                .as_ref()
+                .ok_or_else(|| Error::new(E_POINTER, "Missing encoder enumeration attributes"))?;
+            // Media Foundation expects a blob in the Windows LUID layout.
+            let mut luid_bytes = [0; 8];
+            luid_bytes[..4].copy_from_slice(&adapter.LowPart.to_le_bytes());
+            luid_bytes[4..].copy_from_slice(&adapter.HighPart.to_le_bytes());
+            attributes.SetBlob(&MFT_ENUM_ADAPTER_LUID, &luid_bytes)?;
+        }
+
+        MFTEnum2(
             MFT_CATEGORY_VIDEO_ENCODER,
             MFT_ENUM_FLAG_HARDWARE,
             None,
             Some(&output_type),
+            attributes.as_ref(),
             &mut activations,
             &mut count,
         )?;
@@ -51,11 +66,11 @@ fn enumerate_h264_encoders() -> Result<Vec<String>> {
         if activations.is_null() {
             return Err(Error::new(
                 E_POINTER,
-                "MFTEnumEx returned no activation array",
+                "MFTEnum2 returned no activation array",
             ));
         }
 
-        // MFTEnumEx transfers ownership of each COM reference and the array.
+        // MFTEnum2 transfers ownership of each COM reference and the array.
         let entries = slice::from_raw_parts_mut(activations, count as usize);
         let names = entries.iter().flatten().map(encoder_name).collect();
         ptr::drop_in_place(entries);

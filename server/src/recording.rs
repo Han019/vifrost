@@ -1,5 +1,5 @@
 use crate::capture::CaptureSession;
-use crate::encoder::with_media_foundation;
+use crate::encoder::{enumerate_h264_encoders, with_media_foundation};
 use crate::video_processor::Nv12Converter;
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
@@ -28,7 +28,6 @@ const HEIGHT: u32 = 1080;
 const FPS: u32 = 30;
 const SECONDS: u32 = 3;
 const BITRATE: u32 = 6_000_000;
-const NVIDIA_VENDOR_ID: u32 = 0x10de;
 // Windows SDK mfreadwrite.h. The windows crate does not expose this attribute yet.
 const MF_READWRITE_USE_ONLY_HARDWARE_TRANSFORMS: GUID =
     GUID::from_u128(0xf9074427_bf8b_4f69_bbaf_524969056fb6);
@@ -69,10 +68,17 @@ pub fn record_clip(session: &mut CaptureSession, path: &Path) -> Result<()> {
 fn writer_attributes(device: &ID3D11Device) -> Result<IMFAttributes> {
     unsafe {
         let dxgi_device: IDXGIDevice = device.cast()?;
-        if dxgi_device.GetAdapter()?.GetDesc()?.VendorId != NVIDIA_VENDOR_ID {
+        let adapter = dxgi_device.GetAdapter()?.GetDesc()?;
+        let encoders = enumerate_h264_encoders(Some(adapter.AdapterLuid)).map_err(|error| {
+            stage(
+                "Find hardware H.264 encoders for the capture adapter",
+                error,
+            )
+        })?;
+        if encoders.is_empty() {
             return Err(Error::new(
                 MF_E_TOPO_CODEC_NOT_FOUND,
-                "Recording requires a display driven by an NVIDIA adapter",
+                "No hardware H.264 encoder is registered for the capture adapter",
             ));
         }
         let _ = device
@@ -112,7 +118,7 @@ fn write_clip(
         let stream = writer.AddStream(&output)?;
         writer
             .SetInputMediaType(stream, &video_type(&MFVideoFormat_NV12)?, None)
-            .map_err(|error| stage("Configure NVIDIA H.264 encoder", error))?;
+            .map_err(|error| stage("Configure hardware H.264 encoder with NV12 input", error))?;
         writer
             .BeginWriting()
             .map_err(|error| stage("Start H.264 recording", error))?;
