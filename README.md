@@ -59,6 +59,18 @@ cargo run -p server --release -- --record capture.mp4
 
 `--display Vifrost`를 추가하면 활성 상태인 가상 모니터를 선택합니다. D3D11에서 화면을 NV12로 변환하고, Media Foundation의 하드웨어 H.264 인코더로 **1920×1080, 30fps, 3초** 분량의 무음 MP4를 만듭니다. 이미 있는 파일은 덮어쓰지 않습니다.
 
+### WebRTC 실시간 송신
+
+```powershell
+cargo run -p server --release -- --stream 127.0.0.1:8080
+```
+
+`--display Vifrost`로 캡처 대상을 지정할 수 있습니다. 수신기가 연결되면 Windows 호스트에서 화면을 캡처해 720p 30fps H.264로 하드웨어 인코딩하고, 각 프레임을 즉시 WebRTC 영상 트랙으로 보냅니다.
+
+- 수신기가 H.264 영상 수신용 SDP offer를 만들고 ICE 후보 수집을 완료합니다.
+- `POST /offer`에 `{"type":"offer","sdp":"…"}`를 JSON으로 보내면 서버가 ICE 후보를 포함한 SDP answer를 반환합니다.
+- 동시에 수신기 한 대를 연결할 수 있습니다. 로컬 검증에는 루프백 주소를 쓰고, LAN에서 검증할 때는 신뢰하는 네트워크의 Windows 호스트 IP를 지정합니다. 이 테스트용 시그널링에는 기기 인증이 없습니다.
+
 ## 초기 개발 범위
 
 - Windows 11 호스트 1대와 macOS 네이티브 게스트 1대를 LAN에서 연결합니다.
