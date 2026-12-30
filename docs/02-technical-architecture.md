@@ -90,7 +90,7 @@ LAN에서는 외부 STUN/TURN 없이 host ICE 후보를 교환하여 직접 접�
 3. Media Foundation을 통해 하드웨어 H.264 인코더 검색. D3D11 입력 지원과 실제 복사 횟수 검증. GPU별 백엔드 추후 추가.
 4. 낮은 지연을 위해 B-frame 및 lookahead 비활성화/제한, low latency 설정 지원 여부 확인.
 5. H.264 access unit을 RTP로 packetize하고 SRTP 전송. 신규 연결·PLI/FIR 등에 IDR 요청, 필요한 SPS/PPS 제공.
-6. macOS 게스트는 네이티브 WebRTC SDK로 수신·디코딩·렌더링하고 하드웨어 디코딩 사용 여부를 측정.
+6. macOS PoC는 WebKit의 WebRTC로 H.264를 수신하고 재생한다. 하드웨어 디코딩 사용 여부는 별도로 측정한다.
 7. 송신 비트레이트는 유실률, RTT, 전송 피드백, 큐 및 실제 수신 상태에 따라 조절한다. WebRTC 라이브러리가 외부 인코더 설정까지 자동 변경한다고 가정하지 않는다.
 
 ### 자체 가상 디스플레이
@@ -233,7 +233,7 @@ stateDiagram-v2
 
 ## 8. 클라이언트 전략
 
-macOS는 첫 네이티브 게스트다. 초기 빌드 진입점은 Cargo의 `client-macos` 패키지로 두고, 네이티브 WebRTC SDK 연결 방식과 UI 기술은 기술 검증에서 결정한다. 개인 Mac에서 로컬 빌드로 사용하며 공개 설치 패키지, 공증, 스토어 배포는 후속 결정으로 둔다.
+macOS는 첫 네이티브 게스트다. 영상 재생 PoC는 Cargo의 `client-macos`로 실행한다. Rust가 `vifrost.local.toml`의 `[client].host_url`을 읽고, 루프백에서 제공하는 뷰어의 SDP 요청을 Windows 호스트의 `POST /offer`로 전달한다. 영상은 WebRTC로 수신하고 macOS 창에 내장된 WebKit에서 재생한다. 로컬 설정 파일은 Git에서 제외한다.
 
 | 플랫폼 | 개발 순서 | 확인 항목 |
 |---|---|---|
@@ -241,7 +241,7 @@ macOS는 첫 네이티브 게스트다. 초기 빌드 진입점은 Cargo의 `cli
 | iOS | macOS 게스트 개발 이후 | Swift/SwiftUI 후보, 터치·회전, 로컬 네트워크 권한, 오디오 세션·컨트롤러 및 마이크 |
 | Android·Windows·웹 | 후순위 검토 | 필요성이 확인되면 별도 범위 정의 |
 
-WebRTC SDK의 디코더와 렌더 생명주기를 먼저 사용한다. 직접 VideoToolbox를 연결하는 방식은 SDK 지연 또는 호환성 문제가 확인될 때 검토한다. 공통 Rust 로직이 필요해지면 `common`의 메시지 계약과 검증 로직부터 공유하고, 디코더와 입력 처리는 플랫폼에 맞게 구현한다. LAN 발견과 장치 권한은 해당 Apple 기기에서 검증한다.
+정식 앱의 UI와 미디어 백엔드는 지연 및 호환성 측정 후 결정한다. 필요하면 네이티브 WebRTC SDK나 VideoToolbox 직접 연결을 검토한다. 서버와 클라이언트의 메시지 계약은 `common`에서 공유하고, 디코딩과 입력은 플랫폼에 맞게 구현한다. LAN 발견과 장치 권한은 해당 Apple 기기에서 검증한다. 공개 설치 패키지, 공증, 스토어 배포는 후속 결정으로 둔다.
 
 ## 9. 보안 설계
 

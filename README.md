@@ -2,7 +2,7 @@
 
 Windows PC에서 실행 중인 게임과 데스크톱을 Mac에서 스트리밍하고 조작하기 위한 개인 프로젝트입니다. Windows 호스트가 화면과 시스템 소리를 보내고, macOS 게스트가 키보드와 마우스 입력을 호스트로 전달합니다.
 
-현재는 Windows 호스트의 캡처 경로를 검증하는 단계입니다. 실제 Windows PC에서 DXGI로 물리 모니터의 프레임을 캡처했고, 물리 모니터를 끈 상태에서도 `Vifrost` 가상 모니터의 프레임을 캡처했습니다.
+현재는 Windows 화면을 WebRTC로 전송하고 실제 Mac에서 H.264 영상을 재생하는 기술 검증(PoC)까지 마쳤습니다. Windows에서는 DXGI로 물리 모니터와 `Vifrost` 가상 모니터의 프레임을 캡처하는 것도 확인했습니다.
 
 ## Windows 화면 캡처 실행
 
@@ -71,6 +71,18 @@ cargo run -p server --release -- --stream 127.0.0.1:8080
 - `POST /offer`에 `{"type":"offer","sdp":"…"}`를 JSON으로 보내면 서버가 ICE 후보를 포함한 SDP answer를 반환합니다.
 - 동시에 수신기 한 대를 연결할 수 있습니다. 로컬 검증에는 루프백 주소를 쓰고, LAN에서 검증할 때는 신뢰하는 네트워크의 Windows 호스트 IP를 지정합니다. 이 테스트용 시그널링에는 기기 인증이 없습니다.
 
+### macOS에서 영상 받기
+
+Windows 서버를 Mac에서 접근할 수 있는 Windows 주소와 포트로 실행합니다.
+Mac의 저장소 루트에 Git이 무시하는 `vifrost.local.toml`을 만들고, 예시 주소를 실제 Windows 주소와 포트로 바꿉니다.
+
+```toml
+[client]
+host_url = "http://192.0.2.10:8080"
+```
+
+같은 디렉터리에서 `cargo run -p client-macos --locked`를 실행한 뒤, Vifrost 창에서 **연결**을 누릅니다. 이 클라이언트의 범위는 영상 재생과 연결 종료입니다. 오디오, 키보드·마우스 입력, 기기 인증은 후속 작업입니다.
+
 ## 초기 개발 범위
 
 - Windows 11 호스트 1대와 macOS 네이티브 게스트 1대를 LAN에서 연결합니다.
@@ -91,8 +103,8 @@ iOS 게스트는 macOS LAN MVP가 완성된 이후 개발합니다.
 
 | 경로 | 역할 |
 | --- | --- |
-| `server/` | Windows Rust 호스트. DXGI 단일 프레임 캡처 CLI 구현. 소리 캡처, 인코딩, 세션, 입력 처리 예정 |
-| `client-macos/` | macOS 네이티브 게스트 (Cargo 패키지 `client-macos`). 영상·소리 수신, 렌더링, 입력 전송 예정 |
+| `server/` | Windows Rust 호스트. DXGI 화면 캡처, 하드웨어 H.264 녹화와 WebRTC 영상 송신 |
+| `client-macos/` | macOS 게스트 (Cargo 패키지 `client-macos`). WebKit을 사용한 WebRTC 영상 수신·재생 PoC |
 | `common/` | 호스트와 게스트가 공유하는 프로토콜 및 메시지 검증용 Rust 라이브러리 예정 |
 | [`docs/`](docs/) | 제품 기획, 기술 설계, 개발 및 검증 계획 |
 | [`.github/workflows/ci.yaml`](.github/workflows/ci.yaml) | Windows 호스트와 macOS 게스트를 각각 빌드하고 검사하는 GitHub Actions 워크플로 |
